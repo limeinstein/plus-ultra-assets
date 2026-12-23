@@ -1,0 +1,42 @@
+name: 공개 배포용 그림 분리
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-images.yml']
+permissions:
+  contents: write
+  issues: write
+concurrency: public-game-images
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: media
+      - name: 베타 피드백 분류 준비
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh label create beta-feedback --repo "$GITHUB_REPOSITORY" --color 198A89 --description "공개 베타 피드백" --force
+      - name: 그림 전용 작업 공간 확보
+        run: |
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h .
+      - name: 현재 공개판의 그림만 받기
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source remote add origin https://github.com/limeinstein/plus-ultra.git
+          git -C source fetch --quiet --depth=1 --no-tags origin 39e8aae4e48285e265d8c207eeca51e007d286df
+          test "$(git -C source rev-parse FETCH_HEAD:images)" = "8550f29598cae93d7769353081b72a13c01146fb"
+          git -C source ls-tree -rlz FETCH_HEAD images > files.bin
+      - name: 게임 코드와 이력을 제외한 그림 묶음 게시
+        working-directory: media
+        run: |
+          set -euo pipefail
+          export GIT_ALTERNATE_OBJECT_DIRECTORIES="$GITHUB_WORKSPACE/source/.git/objects"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          python3 publish_images.py
